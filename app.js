@@ -1895,12 +1895,12 @@ function removeEllipseLayer(obj){
      緯度2,経度2 : 自宅（黄色の星・固定）
      フラグ       : 1〜50（1の位で色分け。1・11・21・31・41 が同じ色）
      距離         : 自宅を中心に描く円の半径(km)。色はフラグ色
-     名前         : ★にマウスを乗せたときに表示（担当数も表示）
+     名前         : 家マークにマウスを乗せたときに表示（担当数も表示）
    1行目が数値でなければヘッダーとして自動スキップ
    ===================================================== */
 
 /* フラグの1の位で色分け（1・11・21・31・41 が同じ色）。
-   自宅の星（黄色）と被らないよう黄色は使わない */
+   自宅の家マーク（黄色）と被らないよう黄色は使わない */
 const STAFF_FLAG_COLORS = [
     { digit: 1, name: "赤",     color: "#E60012" },
     { digit: 2, name: "青",     color: "#0068B7" },
@@ -1949,12 +1949,21 @@ function makeStaffPinIcon(color){
     });
 }
 
+/* 家マーク（黄色・黒縁） */
+function homeIconSvg(size){
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">` +
+        `<path d="M16 3 L30 15.5 L26 15.5 L26 29 L6 29 L6 15.5 L2 15.5 Z" fill="${BRANCH_STAR_COLOR}" stroke="#222" stroke-width="2" stroke-linejoin="round"/>` +
+        `<rect x="13" y="19" width="6" height="10" fill="#222"/>` +
+        `</svg>`;
+}
+
 function makeBranchStarIcon(){
     return L.divIcon({
         className: 'branch-star-icon',
-        html: `<div style="font-size:30px;line-height:30px;color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 2px #000;">★</div>`,
+        html: homeIconSvg(30),
         iconSize: [30, 30],
         iconAnchor: [15, 16],
+        tooltipAnchor: [0, -14],
     });
 }
 
@@ -2034,7 +2043,7 @@ function parseStaffCSV(text){
     const layers = [];
     const bounds = L.latLngBounds([]);
 
-    /* 自宅の星（同じ座標は1つにまとめる） */
+    /* 自宅の家マーク（同じ座標は1つにまとめる） */
     const branches = new Map();
     rows.forEach(r => {
         const key = `${r.lat2.toFixed(6)},${r.lng2.toFixed(6)}`;
@@ -2135,5 +2144,5 @@ function clearAllStaff(){
         const flags = [0,10,20,30,40].map(t => t + (r.digit === 0 ? 10 : r.digit)).join("・");
         return `<span class="staff-legend-item" title="フラグ ${flags}"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
     }).join("") +
-    `<span class="staff-legend-item"><span style="color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 1px #000;">★</span>自宅</span>`;
+    `<span class="staff-legend-item">${homeIconSvg(14)}自宅</span>`;
 })();
