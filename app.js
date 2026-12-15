@@ -1900,7 +1900,7 @@ function removeEllipseLayer(obj){
    ===================================================== */
 
 /* フラグの1の位で色分け（1・11・21・31・41 が同じ色）。
-   自宅の家マーク（黄色）と被らないよう黄色は使わない */
+   黄色は使わない */
 const STAFF_FLAG_COLORS = [
     { digit: 1, name: "赤",     color: "#E60012" },
     { digit: 2, name: "青",     color: "#0068B7" },
@@ -1914,7 +1914,6 @@ const STAFF_FLAG_COLORS = [
     { digit: 0, name: "紺",     color: "#1A2A80" },
 ];
 const STAFF_DEFAULT_COLOR = "#999999";
-const BRANCH_STAR_COLOR   = "#FFD700";
 
 function getStaffFlagColor(flag){
     if(!Number.isInteger(flag) || flag < 1 || flag > 50) return STAFF_DEFAULT_COLOR;
@@ -1949,18 +1948,18 @@ function makeStaffPinIcon(color){
     });
 }
 
-/* 家マーク（黄色・黒縁） */
-function homeIconSvg(size){
+/* 家マーク（フラグ色・白縁） */
+function homeIconSvg(size, color = "#FFFFFF"){
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">` +
-        `<path d="M16 3 L30 15.5 L26 15.5 L26 29 L6 29 L6 15.5 L2 15.5 Z" fill="${BRANCH_STAR_COLOR}" stroke="#222" stroke-width="2" stroke-linejoin="round"/>` +
-        `<rect x="13" y="19" width="6" height="10" fill="#222"/>` +
+        `<path d="M16 3 L30 15.5 L26 15.5 L26 29 L6 29 L6 15.5 L2 15.5 Z" fill="${color}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>` +
+        `<rect x="13" y="19" width="6" height="10" fill="#fff"/>` +
         `</svg>`;
 }
 
-function makeBranchStarIcon(){
+function makeBranchStarIcon(color){
     return L.divIcon({
         className: 'branch-star-icon',
-        html: homeIconSvg(30),
+        html: homeIconSvg(30, color),
         iconSize: [30, 30],
         iconAnchor: [15, 16],
         tooltipAnchor: [0, -14],
@@ -2047,9 +2046,11 @@ function parseStaffCSV(text){
     const branches = new Map();
     rows.forEach(r => {
         const key = `${r.lat2.toFixed(6)},${r.lng2.toFixed(6)}`;
-        if(!branches.has(key)) branches.set(key, { lat: r.lat2, lng: r.lng2, count: 0, names: [] });
+        if(!branches.has(key)) branches.set(key, { lat: r.lat2, lng: r.lng2, count: 0, names: [], flagCount: new Map() });
         const b = branches.get(key);
         b.count++;
+        const fc = getStaffFlagColor(r.flag);
+        b.flagCount.set(fc, (b.flagCount.get(fc) || 0) + 1);
         if(r.name && !b.names.includes(r.name)) b.names.push(r.name);
     });
 
@@ -2094,7 +2095,10 @@ function parseStaffCSV(text){
     branches.forEach(b => {
         const s = L.marker([b.lat, b.lng], {
             pane: "branchStarPane",
-            icon: makeBranchStarIcon(),
+            icon: makeBranchStarIcon(
+                /* 一番多いフラグの色（同数なら先に出てきた方） */
+                [...b.flagCount.entries()].reduce((a, x) => x[1] > a[1] ? x : a)[0]
+            ),
             keyboard: false,
         });
         s.bindTooltip(`${b.names.length ? b.names.map(escapeHtml).join("・") : "自宅"}<br>担当数：${b.count}`, { direction: "top" });
@@ -2144,5 +2148,5 @@ function clearAllStaff(){
         const flags = [0,10,20,30,40].map(t => t + (r.digit === 0 ? 10 : r.digit)).join("・");
         return `<span class="staff-legend-item" title="フラグ ${flags}"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
     }).join("") +
-    `<span class="staff-legend-item">${homeIconSvg(14)}自宅</span>`;
+    `<span class="staff-legend-item">${homeIconSvg(14, "#777")}自宅（フラグ色）</span>`;
 })();
