@@ -190,7 +190,19 @@
         <span class="help">？</span>
         <div class="tooltip">CSV円読込で追加した全ての円を削除します</div>
       </div>
+      <div class="btn-item">
+        <button onclick="document.getElementById('staffCsvInput').click()">CSV特殊読込</button>
+        <span class="help">？</span>
+        <div class="tooltip">形式：緯度1,経度1,緯度2,経度2,フラグ,距離<br>緯度1,経度1：社員の住所（フラグ色のピン）<br>緯度2,経度2：支店の住所（黄色の星）<br>フラグ：1〜50（1の位で色分け）<br>　1・11・21・31・41 は同じ色<br>距離：支店から半径○kmの円（フラグ色）<br>1行目はヘッダーとして自動スキップ</div>
+      </div>
+      <div class="btn-item">
+        <button onclick="clearAllStaff()">CSV特殊一括削除</button>
+        <span class="help">？</span>
+        <div class="tooltip">CSV特殊読込で追加したピン・星・円を全て削除します</div>
+      </div>
+      <div id="staffLegend" class="staff-legend"></div>
     </div>
+    <input type="file" id="staffCsvInput" accept=".csv" style="display:none" onchange="loadStaffCSV(this.files)">
     <input type="file" id="csvInput" accept=".csv" style="display:none" onchange="loadCSV(this.files)">
     <input type="file" id="csvColorInput" accept=".csv" style="display:none" onchange="loadCSVColors(this.files)">
   </div>

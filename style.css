@@ -502,3 +502,14 @@ button.active {
     .controls { width: 220px; }
     .tool-btn { min-height: 56px; }
 }
+
+/* ★ CSV社員・支店読込 */
+.staff-pin-icon, .branch-star-icon { background: none; border: none; }
+.staff-pin-icon svg { display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+.staff-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: #555; padding: 4px 2px 0; }
+.staff-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.staff-legend-swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.staff-legend { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.staff-legend-item { white-space: nowrap; }
+.staff-legend { color: #ddd; font-size: 12px; }
+.staff-legend-swatch { width: 12px; height: 12px; box-shadow: 0 0 0 1.5px #fff; }

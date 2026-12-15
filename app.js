@@ -1886,3 +1886,216 @@ function removeEllipseLayer(obj){
     // iOS Safari でレイアウト確定後に再描画
     setTimeout(() => map.invalidateSize(), 300);
 })();
+
+/* =====================================================
+   ★ CSV特殊読込（社員・支店）
+   形式: 緯度1,経度1,緯度2,経度2,フラグ,距離
+     緯度1,経度1 : 社員の住所（フラグ色のピン）
+     緯度2,経度2 : 支店の住所（黄色の星・固定）
+     フラグ       : 1〜50（1の位で色分け。1・11・21・31・41 が同じ色）
+     距離         : 支店を中心に描く円の半径(km)。色は社員のフラグ色
+   1行目が数値でなければヘッダーとして自動スキップ
+   ===================================================== */
+
+/* フラグの1の位で色分け（1・11・21・31・41 が同じ色）。
+   支店の星（黄色）と被らないよう黄色は使わない */
+const STAFF_FLAG_COLORS = [
+    { digit: 1, name: "赤",     color: "#E60012" },
+    { digit: 2, name: "青",     color: "#0068B7" },
+    { digit: 3, name: "緑",     color: "#009944" },
+    { digit: 4, name: "オレンジ", color: "#F39800" },
+    { digit: 5, name: "紫",     color: "#7D2E9E" },
+    { digit: 6, name: "水色",   color: "#00A0E9" },
+    { digit: 7, name: "ピンク", color: "#FF5FA2" },
+    { digit: 8, name: "茶",     color: "#8B4513" },
+    { digit: 9, name: "黄緑",   color: "#8FC31F" },
+    { digit: 0, name: "紺",     color: "#1A2A80" },
+];
+const STAFF_DEFAULT_COLOR = "#999999";
+const BRANCH_STAR_COLOR   = "#FFD700";
+
+function getStaffFlagColor(flag){
+    if(!Number.isInteger(flag) || flag < 1 || flag > 50) return STAFF_DEFAULT_COLOR;
+    return STAFF_FLAG_COLORS.find(r => r.digit === flag % 10).color;
+}
+
+map.createPane("staffCirclePane");
+map.createPane("staffPinPane");
+map.createPane("branchStarPane");
+map.getPane("staffCirclePane").style.zIndex = 455;
+map.getPane("staffPinPane").style.zIndex    = 490;
+map.getPane("branchStarPane").style.zIndex  = 505;
+/* 円はクリックを透過（下の市区町村の色塗りを妨げない） */
+map.getPane("staffCirclePane").style.pointerEvents = "none";
+
+let staffLayer = L.layerGroup().addTo(map);
+/* 読込単位ごとに { layers:[...] } を保持 */
+let staffBatches = [];
+
+function makeStaffPinIcon(color){
+    const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="32" viewBox="0 0 22 32">` +
+        `<path d="M11 1C5.5 1 1 5.4 1 10.9c0 7.6 10 20.1 10 20.1s10-12.5 10-20.1C21 5.4 16.5 1 11 1z" ` +
+        `fill="${color}" stroke="#fff" stroke-width="1.5"/>` +
+        `<circle cx="11" cy="11" r="3.8" fill="#fff"/></svg>`;
+    return L.divIcon({
+        className: 'staff-pin-icon',
+        html: svg,
+        iconSize: [22, 32],
+        iconAnchor: [11, 31],
+        tooltipAnchor: [0, -28],
+    });
+}
+
+function makeBranchStarIcon(){
+    return L.divIcon({
+        className: 'branch-star-icon',
+        html: `<div style="font-size:30px;line-height:30px;color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 2px #000;">★</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 16],
+    });
+}
+
+function loadStaffCSV(files){
+    if(!files || files.length === 0) return;
+    const reader = new FileReader();
+    reader.onload = e => parseStaffCSV(e.target.result);
+    reader.readAsText(files[0], "UTF-8");
+    const input = document.getElementById('staffCsvInput');
+    if(input) input.value = '';
+}
+
+function parseStaffCSV(text){
+    const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter(l => l.trim() !== "");
+    if(lines.length === 0){ alert("CSVが空です。"); return; }
+
+    const first = lines[0].split(",").map(c => c.trim());
+    const dataLines = isFinite(parseFloat(first[0])) ? lines : lines.slice(1);
+
+    const rows = [];
+    let invalid = 0;
+    let badFlag = 0;
+    dataLines.forEach(line => {
+        const c = line.split(",").map(v => v.trim().replace(/^"|"$/g, ""));
+        if(c.length < 6){ invalid++; return; }
+        const lat1 = parseFloat(c[0]), lng1 = parseFloat(c[1]);
+        const lat2 = parseFloat(c[2]), lng2 = parseFloat(c[3]);
+        const flag = parseInt(c[4], 10);
+        const dist = parseFloat(c[5]);
+        if(![lat1, lng1, lat2, lng2].every(isFinite)){ invalid++; return; }
+        if(!Number.isInteger(flag) || flag < 1 || flag > 50){ badFlag++; return; }
+        rows.push({ lat1, lng1, lat2, lng2, flag, dist });
+    });
+
+    if(rows.length === 0){
+        alert("有効なデータがありませんでした。\n形式: 緯度1,経度1,緯度2,経度2,フラグ(1〜50),距離");
+        return;
+    }
+
+    const layers = [];
+    const bounds = L.latLngBounds([]);
+
+    /* 支店の星（同じ座標は1つにまとめる） */
+    const branches = new Map();
+    rows.forEach(r => {
+        const key = `${r.lat2.toFixed(6)},${r.lng2.toFixed(6)}`;
+        if(!branches.has(key)) branches.set(key, { lat: r.lat2, lng: r.lng2, count: 0 });
+        branches.get(key).count++;
+    });
+
+    /* 支店中心の円（同じ支店・同じ半径・同じ色は1つにまとめる＝重なって濃くならない） */
+    const circleKeys = new Set();
+    rows.forEach(r => {
+        if(!isFinite(r.dist) || r.dist <= 0) return;
+        const color = getStaffFlagColor(r.flag);
+        const key = `${r.lat2.toFixed(6)},${r.lng2.toFixed(6)},${r.dist},${color}`;
+        if(circleKeys.has(key)) return;
+        circleKeys.add(key);
+        const c = L.circle([r.lat2, r.lng2], {
+            pane: "staffCirclePane",
+            radius: r.dist * 1000,
+            color: color,
+            weight: 2,
+            fillColor: color,
+            fillOpacity: 0.08,
+            interactive: false,
+        });
+        layers.push(c);
+        const dLat = r.dist / 111.32;
+        const dLng = r.dist / (111.32 * Math.cos(r.lat2 * Math.PI / 180));
+        bounds.extend([r.lat2 - dLat, r.lng2 - dLng]);
+        bounds.extend([r.lat2 + dLat, r.lng2 + dLng]);
+    });
+
+    /* 社員ピン */
+    rows.forEach(r => {
+        const color = getStaffFlagColor(r.flag);
+        const m = L.marker([r.lat1, r.lng1], {
+            pane: "staffPinPane",
+            icon: makeStaffPinIcon(color),
+            keyboard: false,
+        });
+        m.bindTooltip(
+            `社員<br>フラグ: ${isFinite(r.flag) ? r.flag : "-"}` +
+            (isFinite(r.dist) ? `<br>距離: ${r.dist}km` : ""),
+            { direction: "top" }
+        );
+        layers.push(m);
+        bounds.extend([r.lat1, r.lng1]);
+    });
+
+    branches.forEach(b => {
+        const s = L.marker([b.lat, b.lng], {
+            pane: "branchStarPane",
+            icon: makeBranchStarIcon(),
+            keyboard: false,
+        });
+        s.bindTooltip(`支店<br>社員数: ${b.count}`, { direction: "top" });
+        layers.push(s);
+        bounds.extend([b.lat, b.lng]);
+    });
+
+    const batch = { layers };
+    const show = () => { layers.forEach(l => staffLayer.addLayer(l)); staffBatches.push(batch); };
+    const hide = () => {
+        layers.forEach(l => staffLayer.removeLayer(l));
+        const i = staffBatches.indexOf(batch);
+        if(i !== -1) staffBatches.splice(i, 1);
+    };
+    show();
+    pushHistory(`CSV特殊読込`, hide, show);
+
+    if(bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] });
+
+    let msg = `社員${rows.length}件・支店${branches.size}件を表示しました。`;
+    if(invalid > 0) msg += `\n${invalid}行は形式エラーでスキップしました。`;
+    if(badFlag > 0) msg += `\n${badFlag}行はフラグが1〜50の範囲外のためスキップしました。`;
+    alert(msg);
+}
+
+function clearAllStaff(){
+    const total = staffBatches.length;
+    if(total === 0){ alert("削除するCSV特殊読込のデータがありません。"); return; }
+    if(!confirm("CSV特殊読込で追加したピン・星・円を全て削除しますか？")) return;
+    const removed = [...staffBatches];
+    const hideAll = () => {
+        removed.forEach(b => b.layers.forEach(l => staffLayer.removeLayer(l)));
+        staffBatches = staffBatches.filter(b => !removed.includes(b));
+    };
+    const showAll = () => {
+        removed.forEach(b => { b.layers.forEach(l => staffLayer.addLayer(l)); staffBatches.push(b); });
+    };
+    hideAll();
+    pushHistory(`CSV特殊一括削除`, showAll, hideAll);
+}
+
+/* サイドバーに凡例を描画 */
+(function renderStaffLegend(){
+    const el = document.getElementById("staffLegend");
+    if(!el) return;
+    el.innerHTML = STAFF_FLAG_COLORS.map(r => {
+        const flags = [0,10,20,30,40].map(t => t + (r.digit === 0 ? 10 : r.digit)).join("・");
+        return `<span class="staff-legend-item" title="フラグ ${flags}"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
+    }).join("") +
+    `<span class="staff-legend-item"><span style="color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 1px #000;">★</span>支店</span>`;
+})();
