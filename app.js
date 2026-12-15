@@ -1893,31 +1893,50 @@ function removeEllipseLayer(obj){
      企業名,住所 : ピンにマウスを乗せたときに表示
      緯度1,経度1 : フラグ色のピン
      緯度2,経度2 : 自宅（黄色の星・固定）
-     フラグ       : 1〜50（1の位で色分け。1・11・21・31・41 が同じ色）
+     フラグ       : 1〜50（30色。1と31、2と32 … 20と50 が同じ色）
      距離         : 自宅を中心に描く円の半径(km)。色はフラグ色
      名前         : 家マークにマウスを乗せたときに表示（担当数も表示）
    1行目が数値でなければヘッダーとして自動スキップ
    ===================================================== */
 
-/* フラグの1の位で色分け（1・11・21・31・41 が同じ色）。
-   黄色は使わない */
+/* フラグを30色で色分け（1と31、2と32 … 20と50 が同じ色。21〜30は単独） */
 const STAFF_FLAG_COLORS = [
-    { digit: 1, name: "赤",     color: "#E60012" },
-    { digit: 2, name: "青",     color: "#0068B7" },
-    { digit: 3, name: "緑",     color: "#009944" },
-    { digit: 4, name: "オレンジ", color: "#F39800" },
-    { digit: 5, name: "紫",     color: "#7D2E9E" },
-    { digit: 6, name: "水色",   color: "#00A0E9" },
-    { digit: 7, name: "ピンク", color: "#FF5FA2" },
-    { digit: 8, name: "茶",     color: "#8B4513" },
-    { digit: 9, name: "黄緑",   color: "#8FC31F" },
-    { digit: 0, name: "紺",     color: "#1A2A80" },
+    { no:  1, name: "赤", color: "#E60012" },
+    { no:  2, name: "青", color: "#0068B7" },
+    { no:  3, name: "緑", color: "#009944" },
+    { no:  4, name: "オレンジ", color: "#F39800" },
+    { no:  5, name: "紫", color: "#7D2E9E" },
+    { no:  6, name: "水色", color: "#00A0E9" },
+    { no:  7, name: "ピンク", color: "#FF5FA2" },
+    { no:  8, name: "茶", color: "#8B4513" },
+    { no:  9, name: "黄緑", color: "#8FC31F" },
+    { no: 10, name: "紺", color: "#1A2A80" },
+    { no: 11, name: "えんじ", color: "#8B1C3B" },
+    { no: 12, name: "ターコイズ", color: "#00B8A9" },
+    { no: 13, name: "深緑", color: "#1F5C2E" },
+    { no: 14, name: "山吹", color: "#F5B800" },
+    { no: 15, name: "ラベンダー", color: "#B39DDB" },
+    { no: 16, name: "赤紫", color: "#C71585" },
+    { no: 17, name: "オリーブ", color: "#808000" },
+    { no: 18, name: "サーモン", color: "#FF8A70" },
+    { no: 19, name: "金茶", color: "#B8860B" },
+    { no: 20, name: "ミント", color: "#66D9B8" },
+    { no: 21, name: "朱", color: "#FF4E20" },
+    { no: 22, name: "こげ茶", color: "#4A2511" },
+    { no: 23, name: "ライム", color: "#D4E157" },
+    { no: 24, name: "ピーコック", color: "#00758F" },
+    { no: 25, name: "ローズ", color: "#D2506E" },
+    { no: 26, name: "カーキ", color: "#9C8B5E" },
+    { no: 27, name: "青紫", color: "#5B3CC4" },
+    { no: 28, name: "黄", color: "#FFE100" },
+    { no: 29, name: "インディゴ", color: "#3B0A6B" },
+    { no: 30, name: "ショッキングピンク", color: "#FF1493" },
 ];
 const STAFF_DEFAULT_COLOR = "#999999";
 
 function getStaffFlagColor(flag){
     if(!Number.isInteger(flag) || flag < 1 || flag > 50) return STAFF_DEFAULT_COLOR;
-    return STAFF_FLAG_COLORS.find(r => r.digit === flag % 10).color;
+    return STAFF_FLAG_COLORS[(flag - 1) % 30].color;
 }
 
 map.createPane("staffCirclePane");
@@ -2145,8 +2164,8 @@ function clearAllStaff(){
     const el = document.getElementById("staffLegend");
     if(!el) return;
     el.innerHTML = STAFF_FLAG_COLORS.map(r => {
-        const flags = [0,10,20,30,40].map(t => t + (r.digit === 0 ? 10 : r.digit)).join("・");
-        return `<span class="staff-legend-item" title="フラグ ${flags}"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
+        const flags = (r.no + 30 <= 50) ? `${r.no}・${r.no + 30}` : `${r.no}`;
+        return `<span class="staff-legend-item" title="${r.name}（フラグ ${flags}）"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
     }).join("") +
     `<span class="staff-legend-item">${homeIconSvg(14, "#777")}自宅（フラグ色）</span>`;
 })();
