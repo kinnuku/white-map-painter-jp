@@ -1888,17 +1888,19 @@ function removeEllipseLayer(obj){
 })();
 
 /* =====================================================
-   ★ CSV特殊読込（社員・支店）
-   形式: 緯度1,経度1,緯度2,経度2,フラグ,距離
-     緯度1,経度1 : 社員の住所（フラグ色のピン）
-     緯度2,経度2 : 支店の住所（黄色の星・固定）
+   ★ CSV特殊読込（ピン・自宅）
+   形式: 企業名,住所,緯度1,経度1,名前,緯度2,経度2,フラグ,距離
+     企業名,住所 : ピンにマウスを乗せたときに表示
+     緯度1,経度1 : フラグ色のピン
+     緯度2,経度2 : 自宅（黄色の星・固定）
      フラグ       : 1〜50（1の位で色分け。1・11・21・31・41 が同じ色）
-     距離         : 支店を中心に描く円の半径(km)。色は社員のフラグ色
+     距離         : 自宅を中心に描く円の半径(km)。色はフラグ色
+     名前         : ★にマウスを乗せたときに表示（担当数も表示）
    1行目が数値でなければヘッダーとして自動スキップ
    ===================================================== */
 
 /* フラグの1の位で色分け（1・11・21・31・41 が同じ色）。
-   支店の星（黄色）と被らないよう黄色は使わない */
+   自宅の星（黄色）と被らないよう黄色は使わない */
 const STAFF_FLAG_COLORS = [
     { digit: 1, name: "赤",     color: "#E60012" },
     { digit: 2, name: "青",     color: "#0068B7" },
@@ -1956,54 +1958,93 @@ function makeBranchStarIcon(){
     });
 }
 
+/* 列の並び */
+const STAFF_COL = { company:0, address:1, lat1:2, lng1:3, name:4, lat2:5, lng2:6, flag:7, dist:8 };
+const STAFF_FORMAT = "企業名,住所,緯度1,経度1,名前,緯度2,経度2,フラグ(1〜50),距離";
+
 function loadStaffCSV(files){
     if(!files || files.length === 0) return;
     const reader = new FileReader();
-    reader.onload = e => parseStaffCSV(e.target.result);
-    reader.readAsText(files[0], "UTF-8");
+    reader.onload = e => parseStaffCSV(decodeCsvBuffer(e.target.result));
+    reader.readAsArrayBuffer(files[0]);
     const input = document.getElementById('staffCsvInput');
     if(input) input.value = '';
 }
 
-function parseStaffCSV(text){
-    const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter(l => l.trim() !== "");
-    if(lines.length === 0){ alert("CSVが空です。"); return; }
+/* UTF-8 で読めなければ Shift_JIS（Excelで保存したCSV）として読む */
+function decodeCsvBuffer(buf){
+    try{
+        return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    }catch(e){
+        return new TextDecoder("shift_jis").decode(buf);
+    }
+}
 
-    const first = lines[0].split(",").map(c => c.trim());
-    const dataLines = isFinite(parseFloat(first[0])) ? lines : lines.slice(1);
+/* ダブルクォート（"東京都千代田区1-1, ビル"）にも対応したCSV分解 */
+function splitCsvRows(text){
+    const rows = [];
+    let row = [], cell = "", q = false;
+    for(let i = 0; i < text.length; i++){
+        const ch = text[i];
+        if(q){
+            if(ch === '"'){
+                if(text[i+1] === '"'){ cell += '"'; i++; }
+                else q = false;
+            }else cell += ch;
+        }else if(ch === '"') q = true;
+        else if(ch === ','){ row.push(cell); cell = ""; }
+        else if(ch === '\n' || ch === '\r'){
+            if(ch === '\r' && text[i+1] === '\n') i++;
+            row.push(cell); rows.push(row); row = []; cell = "";
+        }else cell += ch;
+    }
+    row.push(cell); rows.push(row);
+    return rows.map(r => r.map(c => c.trim())).filter(r => r.some(c => c !== ""));
+}
+
+function parseStaffCSV(text){
+    const all = splitCsvRows(text.replace(/^\uFEFF/, ""));
+    if(all.length === 0){ alert("CSVが空です。"); return; }
+
+    /* 1行目の緯度1が数値でなければヘッダーとしてスキップ */
+    const dataRows = isFinite(parseFloat(all[0][STAFF_COL.lat1])) ? all : all.slice(1);
 
     const rows = [];
     let invalid = 0;
     let badFlag = 0;
-    dataLines.forEach(line => {
-        const c = line.split(",").map(v => v.trim().replace(/^"|"$/g, ""));
-        if(c.length < 6){ invalid++; return; }
-        const lat1 = parseFloat(c[0]), lng1 = parseFloat(c[1]);
-        const lat2 = parseFloat(c[2]), lng2 = parseFloat(c[3]);
-        const flag = parseInt(c[4], 10);
-        const dist = parseFloat(c[5]);
+    dataRows.forEach(c => {
+        if(c.length < 9){ invalid++; return; }
+        const lat1 = parseFloat(c[STAFF_COL.lat1]), lng1 = parseFloat(c[STAFF_COL.lng1]);
+        const lat2 = parseFloat(c[STAFF_COL.lat2]), lng2 = parseFloat(c[STAFF_COL.lng2]);
+        const flag = Number(c[STAFF_COL.flag]);
+        const dist = parseFloat(c[STAFF_COL.dist]);
+        const company = c[STAFF_COL.company] || "";
+        const address = c[STAFF_COL.address] || "";
+        const name    = c[STAFF_COL.name]    || "";
         if(![lat1, lng1, lat2, lng2].every(isFinite)){ invalid++; return; }
         if(!Number.isInteger(flag) || flag < 1 || flag > 50){ badFlag++; return; }
-        rows.push({ lat1, lng1, lat2, lng2, flag, dist });
+        rows.push({ lat1, lng1, lat2, lng2, flag, dist, name, company, address });
     });
 
     if(rows.length === 0){
-        alert("有効なデータがありませんでした。\n形式: 緯度1,経度1,緯度2,経度2,フラグ(1〜50),距離");
+        alert("有効なデータがありませんでした。\n形式: " + STAFF_FORMAT);
         return;
     }
 
     const layers = [];
     const bounds = L.latLngBounds([]);
 
-    /* 支店の星（同じ座標は1つにまとめる） */
+    /* 自宅の星（同じ座標は1つにまとめる） */
     const branches = new Map();
     rows.forEach(r => {
         const key = `${r.lat2.toFixed(6)},${r.lng2.toFixed(6)}`;
-        if(!branches.has(key)) branches.set(key, { lat: r.lat2, lng: r.lng2, count: 0 });
-        branches.get(key).count++;
+        if(!branches.has(key)) branches.set(key, { lat: r.lat2, lng: r.lng2, count: 0, names: [] });
+        const b = branches.get(key);
+        b.count++;
+        if(r.name && !b.names.includes(r.name)) b.names.push(r.name);
     });
 
-    /* 支店中心の円（同じ支店・同じ半径・同じ色は1つにまとめる＝重なって濃くならない） */
+    /* 自宅中心の円（同じ自宅・同じ半径・同じ色は1つにまとめる＝重なって濃くならない） */
     const circleKeys = new Set();
     rows.forEach(r => {
         if(!isFinite(r.dist) || r.dist <= 0) return;
@@ -2027,7 +2068,7 @@ function parseStaffCSV(text){
         bounds.extend([r.lat2 + dLat, r.lng2 + dLng]);
     });
 
-    /* 社員ピン */
+    /* ピン（緯度1,経度1） */
     rows.forEach(r => {
         const color = getStaffFlagColor(r.flag);
         const m = L.marker([r.lat1, r.lng1], {
@@ -2035,11 +2076,8 @@ function parseStaffCSV(text){
             icon: makeStaffPinIcon(color),
             keyboard: false,
         });
-        m.bindTooltip(
-            `社員<br>フラグ: ${isFinite(r.flag) ? r.flag : "-"}` +
-            (isFinite(r.dist) ? `<br>距離: ${r.dist}km` : ""),
-            { direction: "top" }
-        );
+        const tip = [r.company, r.address].filter(Boolean).map(escapeHtml).join("<br>");
+        if(tip) m.bindTooltip(tip, { direction: "top" });
         layers.push(m);
         bounds.extend([r.lat1, r.lng1]);
     });
@@ -2050,7 +2088,7 @@ function parseStaffCSV(text){
             icon: makeBranchStarIcon(),
             keyboard: false,
         });
-        s.bindTooltip(`支店<br>社員数: ${b.count}`, { direction: "top" });
+        s.bindTooltip(`${b.names.length ? b.names.map(escapeHtml).join("・") : "自宅"}<br>担当数：${b.count}`, { direction: "top" });
         layers.push(s);
         bounds.extend([b.lat, b.lng]);
     });
@@ -2067,7 +2105,7 @@ function parseStaffCSV(text){
 
     if(bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] });
 
-    let msg = `社員${rows.length}件・支店${branches.size}件を表示しました。`;
+    let msg = `ピン${rows.length}件・自宅${branches.size}件を表示しました。`;
     if(invalid > 0) msg += `\n${invalid}行は形式エラーでスキップしました。`;
     if(badFlag > 0) msg += `\n${badFlag}行はフラグが1〜50の範囲外のためスキップしました。`;
     alert(msg);
@@ -2097,5 +2135,5 @@ function clearAllStaff(){
         const flags = [0,10,20,30,40].map(t => t + (r.digit === 0 ? 10 : r.digit)).join("・");
         return `<span class="staff-legend-item" title="フラグ ${flags}"><span class="staff-legend-swatch" style="background:${r.color}"></span>${flags}</span>`;
     }).join("") +
-    `<span class="staff-legend-item"><span style="color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 1px #000;">★</span>支店</span>`;
+    `<span class="staff-legend-item"><span style="color:${BRANCH_STAR_COLOR};text-shadow:1px 1px 1px #000;">★</span>自宅</span>`;
 })();
